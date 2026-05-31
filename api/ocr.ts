@@ -1,4 +1,4 @@
-import { runOcrService } from "./_shared";
+import { runOcrService, verifyToken } from "./_shared";
 
 export default async function handler(req: any, res: any) {
   if (req.method === "OPTIONS") {
@@ -11,6 +11,19 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : "";
+    const AUTH_SECRET = process.env.AUTH_SECRET || "";
+
+    if (!AUTH_SECRET) {
+      return res.status(500).json({ success: false, error: "Missing AUTH_SECRET" });
+    }
+
+    const isValid = await verifyToken(token, AUTH_SECRET);
+    if (!isValid) {
+      return res.status(401).json({ success: false, error: "Unauthorized" });
+    }
+
     const { imageBase64, sampleId } = req.body || {};
 
     const config = {

@@ -416,3 +416,73 @@ ${cuePrompt}
     data: parsedData
   };
 }
+
+/**
+ * Compute SHA-256 hash using Web Crypto API.
+ * Works perfectly on Cloudflare Pages and modern Node.js (globalThis.crypto).
+ */
+export async function sha256(text: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(text);
+  const hashBuffer = await globalThis.crypto.subtle.digest("SHA-256", data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Generate a 24-hour token signed with AUTH_SECRET
+ */
+export async function generateToken(expiresAt: number, secret: string): Promise<string> {
+  const payload = JSON.stringify({ expiresAt });
+  const payloadBase64 = btoa(payload);
+  const signature = await hmacSha256(payloadBase64, secret);
+  return `${payloadBase64}.${signature}`;
+}
+
+/**
+ * Verify token and check expiration
+ */
+export async function verifyToken(token: string, secret: string): Promise<boolean> {
+  if (!token) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  const [payloadBase64, signature] = parts;
+  try {
+    const payloadJson = atob(payloadBase64);
+    const payload = JSON.parse(payloadJson);
+    if (typeof payload.expiresAt !== "number" || payload.expiresAt < Date.now()) {
+      return false;
+    }
+    const expectedSignature = await hmacSha256(payloadBase64, secret);
+    return signature === expectedSignature;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Helper to compute HMAC-SHA256 signature using Web Crypto API
+ */
+async function hmacSha256(message: string, secret: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const keyData = encoder.encode(secret);
+  const messageData = encoder.encode(message);
+
+  const cryptoKey = await globalThis.crypto.subtle.importKey(
+    "raw",
+    keyData,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+
+  const signatureBuffer = await globalThis.crypto.subtle.sign(
+    "HMAC",
+    cryptoKey,
+    messageData
+  );
+
+  const hashArray = Array.from(new Uint8Array(signatureBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+}
+

@@ -16,13 +16,19 @@ import {
   HelpCircle,
   FolderMinus,
   Check,
-  RotateCcw
+  RotateCcw,
+  LogOut
 } from "lucide-react";
 import LaTeXRenderer from "./components/LaTeXRenderer";
 import ExplanationCard from "./components/ExplanationCard";
+import UnlockScreen from "./components/UnlockScreen";
 import { MistakeRecord, SampleQuestion, Analogy } from "./types";
 
 export default function App() {
+  // Authentication state
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [isUnlocked, setIsUnlocked] = useState(false);
+
   // Navigation State
   const [activeTab, setActiveTab] = useState<"ocr" | "workbook">("ocr");
 
@@ -73,6 +79,21 @@ export default function App() {
 
   // Load samples lists and localStorage workbook on mount
   useEffect(() => {
+    const storedAuth = localStorage.getItem("auth_token_info");
+    if (storedAuth) {
+      try {
+        const { token, expiresAt } = JSON.parse(storedAuth);
+        if (Date.now() < expiresAt) {
+          setAuthToken(token);
+          setIsUnlocked(true);
+        } else {
+          localStorage.removeItem("auth_token_info");
+        }
+      } catch (err) {
+        console.error("Failed to parse auth token info:", err);
+      }
+    }
+
     fetchSamples();
     const stored = localStorage.getItem("ai_mistake_records");
     if (stored) {
@@ -83,6 +104,20 @@ export default function App() {
       }
     }
   }, []);
+
+  const handleUnlockSuccess = (token: string, expiresAt: number) => {
+    setAuthToken(token);
+    setIsUnlocked(true);
+    localStorage.setItem("auth_token_info", JSON.stringify({ token, expiresAt }));
+    triggerToast("解锁成功，欢迎开始学习！", "success");
+  };
+
+  const handleLogout = () => {
+    setAuthToken(null);
+    setIsUnlocked(false);
+    localStorage.removeItem("auth_token_info");
+    triggerToast("已退出当前授权，您可以随时重新输入授权码解锁。", "info");
+  };
 
   const fetchSamples = async () => {
     try {
@@ -146,9 +181,19 @@ export default function App() {
     try {
       const response = await fetch("/api/ocr", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${authToken || ""}`
+        },
         body: JSON.stringify({ imageBase64 })
       });
+
+      if (response.status === 401) {
+        handleLogout();
+        setOcrError("您的授权已过期，请重新输入授权码解锁。");
+        return;
+      }
+
       const data = await response.json();
       
       if (data.success) {
@@ -187,9 +232,19 @@ export default function App() {
     try {
       const response = await fetch("/api/ocr", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${authToken || ""}`
+        },
         body: JSON.stringify({ sampleId })
       });
+
+      if (response.status === 401) {
+        handleLogout();
+        setOcrError("您的授权已过期，请重新输入授权码解锁。");
+        return;
+      }
+
       const data = await response.json();
       if (data.success) {
         setOriginalText(data.text);
@@ -223,13 +278,22 @@ export default function App() {
     try {
       const response = await fetch("/api/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${authToken || ""}`
+        },
         body: JSON.stringify({
           originalQuestion: originalText,
           knowledgePoint: knowledgePoint,
           promptHint: hintKey || promptHint
         })
       });
+
+      if (response.status === 401) {
+        handleLogout();
+        setGenerationError("您的授权已过期，请重新输入授权码解锁。");
+        return;
+      }
       
       const resData = await response.json();
       if (resData.success && resData.data) {
@@ -244,7 +308,7 @@ export default function App() {
         triggerToast("大模型生成出错", "error");
       }
     } catch (error) {
-      setGenerationError("服务器生成响应超时，请检查网络");
+      setGenerationError("服务器生成响应超时，请检查 network");
       triggerToast("生成失败，网络状态差", "error");
     } finally {
       setGenerating(false);
@@ -351,6 +415,10 @@ export default function App() {
     triggerToast("已清空当前编辑区", "info");
   };
 
+  if (!isUnlocked) {
+    return <UnlockScreen onUnlockSuccess={handleUnlockSuccess} />;
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans relative antialiased" id="mistake-app-container">
       
@@ -384,6 +452,15 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={handleLogout}
+              className="px-3 py-2 sm:px-3.5 sm:py-2 text-slate-600 hover:text-rose-600 hover:bg-rose-50/50 border border-slate-200/85 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+              title="退出当前授权并重新输入卡密"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">重新验证卡密</span>
+            </button>
+
             <button 
               onClick={() => {
                 if(records.length > 0) {
@@ -392,7 +469,7 @@ export default function App() {
                   triggerToast("错题本暂无记录，可先用样例试用保存！", "info");
                 }
               }}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-medium flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-medium flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               一键打印全部题 ({records.length})

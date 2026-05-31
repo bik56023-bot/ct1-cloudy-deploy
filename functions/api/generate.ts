@@ -1,4 +1,4 @@
-import { runGenerateService } from "../../api/_shared";
+import { runGenerateService, verifyToken } from "../../api/_shared";
 
 export const onRequest = async (context: {
   request: Request;
@@ -6,6 +6,7 @@ export const onRequest = async (context: {
     AIAPIKEY?: string;
     AIBASEURL?: string;
     AIMODEL?: string;
+    AUTH_SECRET?: string;
   };
 }) => {
   const req = context.request;
@@ -29,6 +30,25 @@ export const onRequest = async (context: {
   }
 
   try {
+    const authHeader = req.headers.get("authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : "";
+    const AUTH_SECRET = context.env.AUTH_SECRET || "";
+
+    if (!AUTH_SECRET) {
+      return new Response(JSON.stringify({ success: false, error: "Missing AUTH_SECRET" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    const isValid = await verifyToken(token, AUTH_SECRET);
+    if (!isValid) {
+      return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
     const body: any = await req.json();
     const { originalQuestion, knowledgePoint, promptHint } = body || {};
 

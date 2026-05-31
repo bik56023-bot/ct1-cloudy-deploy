@@ -1,0 +1,35 @@
+import { runOcrService } from "./_shared";
+
+export default async function handler(req: any, res: any) {
+  if (req.method === "OPTIONS") {
+    res.status(200).end();
+    return;
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ success: false, error: "Method Not Allowed" });
+  }
+
+  try {
+    const { imageBase64, sampleId } = req.body || {};
+
+    const config = {
+      apiKey: process.env.AIAPIKEY || "",
+      baseUrl: process.env.AIBASEURL || "",
+      model: process.env.AIMODEL || ""
+    };
+
+    const result = await runOcrService({ imageBase64, sampleId }, config);
+
+    if (!result.success) {
+      return res.status(result.status).json(result);
+    }
+
+    return res.status(200).json(result);
+
+  } catch (error: any) {
+    console.error("OCR API error inside Vercel handler:", error);
+    return res.status(500).json({ success: false, error: error.message || "OCR 处理失败" });
+  }
+}
+
